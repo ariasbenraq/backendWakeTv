@@ -1,137 +1,77 @@
-const wol = require("wol");
-const { MAC_ADDRESS } = require("../config/tv.config");
+const util = require("util");
+const wol = util.promisify(require("wol").wake);
+const { MAC_ADDRESS, DISNEY_APP_ID } = require("../config/tv.config");
+const { connect, waitForTv, request, withTv } = require("../utils/lgtv");
 
-exports.powerOn = (req, res) => {
-  wol.wake(MAC_ADDRESS, (err) => {
-    if (err) return res.status(500).send("Error al encender el televisor");
-    res.send("Encendiendo el televisor...");
-  });
+const fail = (res, status, msg, err) => {
+  if (err) console.error(`❌ ${msg}:`, err.message || err);
+  if (!res.headersSent) res.status(status).send(msg);
 };
 
-exports.powerOff = (req, res) => {
-  const lgtv = require("../utils/lgtv")();
-  lgtv.on("connect", () => {
-    lgtv.request("ssap://system/turnOff", (err) => {
-      if (err) return res.status(500).send("Error al apagar el televisor");
-      res.send("Televisor apagado correctamente");
-      lgtv.disconnect();
-    });
-  });
-  lgtv.on("error", () => res.status(500).send("Error al conectar con el televisor"));
-};
-
-exports.powerOnAndOpenDisney = (req, res) => {
-  const wol = require("wol");
-  const { MAC_ADDRESS } = require("../config/tv.config");
-
-  wol.wake(MAC_ADDRESS, async (err) => {
-    if (err) {
-      console.error("❌ Error al enviar Wake-on-LAN:", err);
-      return res.status(500).send("Error al encender el televisor");
-    }
-
-    console.log("⚡ Wake-on-LAN enviado. Esperando que inicie webOS...");
-
-    // Esperar 15 segundos para que el televisor termine de iniciar
-    setTimeout(() => {
-      const lgtv = require("../utils/lgtv")();
-
-      lgtv.on("connect", () => {
-        console.log("📺 Conectado. Abriendo Disney+...");
-
-        lgtv.request("ssap://system.launcher/launch", { id: "com.disney.disneyplus-prod" }, (err2) => {
-          if (err2) {
-            console.error("❌ No se pudo abrir Disney+:", err2);
-            res.status(500).send("El TV se encendió, pero no se pudo abrir Disney+");
-          } else {
-            console.log("✅ Disney+ abierto automáticamente después de encender");
-            res.send("TV encendido y Disney+ abierto correctamente");
-          }
-          lgtv.disconnect();
-        });
-      });
-
-      lgtv.on("error", (err3) => {
-        console.error("❌ Error al conectar con el televisor:", err3);
-        res.status(500).send("El TV se encendió, pero no se pudo conectar vía WebSocket");
-      });
-    }, 15000); // 15 segundos
-  });
-};
-
-exports.smartOpenDisney = async (req, res) => {
-  const wol = require("wol");
-  const { MAC_ADDRESS } = require("../config/tv.config");
-
-  // Función para intentar conectar al TV
-  const tryConnect = () => {
-    return new Promise((resolve, reject) => {
-      const lgtv = require("lgtv2")({
-        url: "ws://192.168.18.19:3000",
-        reconnect: false,
-      });
-
-      lgtv.on("connect", () => resolve(lgtv));
-      lgtv.on("error", () => reject(new Error("No se pudo conectar")));
-    });
-  };
-
-  // Función que lanza Disney+
-  const sendDisneyLaunch = (socket) => {
-    socket.request("ssap://system.launcher/launch", { id: "com.disney.disneyplus-prod" }, (err) => {
-      if (err) {
-        console.error("❌ Error al abrir Disney+:", err);
-        res.status(500).send("No se pudo abrir Disney+");
-      } else {
-        res.send("✅ Disney+ abierto correctamente");
-      }
-      socket.disconnect();
-    });
-  };
-
-  // Función que hace timeout manual
-  const timeout = (ms) =>
-    new Promise((_, reject) =>
-      setTimeout(() => reject(new Error("timeout")), ms)
-    );
-
-  // Verificar si el TV ya está encendido (máx 3s)
+exports.powerOn = async (req, res) => {
   try {
-    console.log("⚡ Verificando si el TV está encendido (espera 3s máx)...");
-    const lgtv = await Promise.race([tryConnect(), timeout(3000)]);
-    console.log("✅ El TV está encendido. Abriendo Disney+...");
-    sendDisneyLaunch(lgtv);
-  } catch (error) {
-    console.log("🔌 El TV parece estar apagado. Enviando Wake-on-LAN...");
-
-    wol.wake(MAC_ADDRESS, (err2) => {
-      if (err2) {
-        console.error("❌ Error al enviar Wake-on-LAN:", err2);
-        return res.status(500).send("No se pudo encender el televisor");
-      }
-
-      console.log("⚡ Encendido solicitado. Esperando 10 segundos...");
-
-      setTimeout(() => {
-        const lgtv2 = require("lgtv2")({
-          url: "ws://192.168.18.19:3000",
-          reconnect: false,
-        });
-
-        lgtv2.on("connect", () => {
-          console.log("📺 Conectado después de encender. Abriendo Disney+...");
-          sendDisneyLaunch(lgtv2);
-        });
-
-        lgtv2.on("error", (err3) => {
-          console.error("❌ No se pudo conectar tras el encendido:", err3);
-          res.status(500).send("TV encendido, pero no se pudo conectar para abrir Disney+");
-        });
-      }, 5000); // esperar a que webOS termine de cargar
-    });
+    await wol(MAC_ADDRESS);
+    res.send("Encendiendo el televisor...");
+  } catch (err) {
+    fail(res, 500, "Error al encender el televisor", err);
   }
 };
 
+exports.powerOff = async (req, res) => {
+  try {
+    await withTv((tv) => request(tv, "ssap://system/turnOff"));
+    res.send("Televisor apagado correctamente");
+  } catch (err) {
+    fail(res, 500, "Error al apagar el televisor", err);
+  }
+};
 
+exports.powerOnAndOpenDisney = async (req, res) => {
+  try {
+    await wol(MAC_ADDRESS);
+  } catch (err) {
+    return fail(res, 500, "Error al encender el televisor", err);
+  }
+  console.log("⚡ Wake-on-LAN enviado. Esperando que inicie webOS...");
 
+  let tv;
+  try {
+    tv = await waitForTv({ totalMs: 30000 });
+  } catch (err) {
+    return fail(res, 500, "El TV se encendió, pero no se pudo conectar vía WebSocket", err);
+  }
+  try {
+    await withTv((t) => request(t, "ssap://system.launcher/launch", { id: DISNEY_APP_ID }), tv);
+    res.send("TV encendido y Disney+ abierto correctamente");
+  } catch (err) {
+    fail(res, 500, "El TV se encendió, pero no se pudo abrir Disney+", err);
+  }
+};
 
+exports.smartOpenDisney = async (req, res) => {
+  let tv;
+  try {
+    console.log("⚡ Verificando si el TV está encendido (3s máx)...");
+    tv = await connect(3000);
+    console.log("✅ El TV está encendido.");
+  } catch (_) {
+    console.log("🔌 El TV parece apagado. Enviando Wake-on-LAN...");
+    try {
+      await wol(MAC_ADDRESS);
+    } catch (err) {
+      return fail(res, 500, "No se pudo encender el televisor", err);
+    }
+    try {
+      tv = await waitForTv({ totalMs: 30000 });
+    } catch (err) {
+      return fail(res, 500, "TV encendido, pero no se pudo conectar para abrir Disney+", err);
+    }
+  }
+
+  try {
+    await withTv((t) => request(t, "ssap://system.launcher/launch", { id: DISNEY_APP_ID }), tv);
+    res.send("✅ Disney+ abierto correctamente");
+  } catch (err) {
+    fail(res, 500, "No se pudo abrir Disney+", err);
+  }
+};

@@ -3,7 +3,9 @@ node_modules/
 
 # Archivos de entorno
 .env
-.env.*  # si usas diferentes entornos como .env.development, .env.production
+.env.local
+.env.*.local
+# .env.development y .env.production se versionan (solo contienen PORT, sin secretos)
 
 # Logs
 *.log
