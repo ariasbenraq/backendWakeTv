@@ -40,3 +40,33 @@ const openApp = (app) => async (req, res) => {
 exports.openDisneyPlus = openApp(APPS.disney);
 exports.openNetflix = openApp(APPS.netflix);
 exports.openPrime = openApp(APPS.prime);
+
+// ---- Comandos pensados para voz (Siri / Atajos de iOS) ----
+
+// Envía un comando simple; `msg` es la respuesta de éxito
+const simpleCommand = (uri, okMsg, errMsg) => async (req, res) => {
+  try {
+    await withTv((tv) => request(tv, uri));
+    res.send(okMsg);
+  } catch (err) {
+    fail(res, errMsg, err);
+  }
+};
+
+// Cada llamada sube/baja el volumen; ?steps=N repite el paso (1-20, por defecto 1)
+const volumeStep = (uri, okMsg, errMsg) => async (req, res) => {
+  const steps = Math.min(Math.max(parseInt(req.query.steps, 10) || 1, 1), 20);
+  try {
+    await withTv(async (tv) => {
+      for (let i = 0; i < steps; i++) await request(tv, uri);
+    });
+    res.send(`${okMsg}${steps > 1 ? ` (x${steps})` : ""}`);
+  } catch (err) {
+    fail(res, errMsg, err);
+  }
+};
+
+exports.volumeUp = volumeStep("ssap://audio/volumeUp", "Volumen subido", "No se pudo subir el volumen");
+exports.volumeDown = volumeStep("ssap://audio/volumeDown", "Volumen bajado", "No se pudo bajar el volumen");
+exports.pause = simpleCommand("ssap://media.controls/pause", "Pausado", "No se pudo pausar");
+exports.play = simpleCommand("ssap://media.controls/play", "Reproduciendo", "No se pudo reproducir");
