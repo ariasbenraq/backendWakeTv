@@ -1,5 +1,5 @@
 const { request, withTv, sleep } = require("../utils/lgtv");
-const { DISNEY_APP_ID } = require("../config/tv.config");
+const { APPS } = require("../config/tv.config");
 
 const fail = (res, msg, err) => {
   console.error(`❌ ${msg}:`, err.message || err);
@@ -28,11 +28,15 @@ exports.playOrStart = async (req, res) => {
   }
 };
 
-exports.openDisneyPlus = async (req, res) => {
+const openApp = (app) => async (req, res) => {
   try {
-    await withTv((tv) => request(tv, "ssap://system.launcher/launch", { id: DISNEY_APP_ID }));
-    res.send("✅ Disney+ abierto correctamente");
+    await withTv((tv) => request(tv, "ssap://system.launcher/launch", { id: app.id }));
+    res.send(`✅ ${app.name} abierto correctamente`);
   } catch (err) {
-    fail(res, "No se pudo abrir Disney+", err);
+    fail(res, `No se pudo abrir ${app.name}`, err);
   }
 };
+
+exports.openDisneyPlus = openApp(APPS.disney);
+exports.openNetflix = openApp(APPS.netflix);
+exports.openPrime = openApp(APPS.prime);

@@ -1,6 +1,5 @@
-const util = require("util");
-const wol = util.promisify(require("wol").wake);
-const { MAC_ADDRESS, DISNEY_APP_ID } = require("../config/tv.config");
+const wol = (mac) => require("wol").wake(mac);
+const { MAC_ADDRESS, APPS } = require("../config/tv.config");
 const { connect, waitForTv, request, withTv } = require("../utils/lgtv");
 
 const fail = (res, status, msg, err) => {
@@ -26,7 +25,11 @@ exports.powerOff = async (req, res) => {
   }
 };
 
-exports.powerOnAndOpenDisney = async (req, res) => {
+const launch = (tv, app) =>
+  withTv((t) => request(t, "ssap://system.launcher/launch", { id: app.id }), tv);
+
+// Enciende con WoL, espera a que webOS responda y abre la app
+const powerOnAndOpen = (app) => async (req, res) => {
   try {
     await wol(MAC_ADDRESS);
   } catch (err) {
@@ -41,14 +44,15 @@ exports.powerOnAndOpenDisney = async (req, res) => {
     return fail(res, 500, "El TV se encendió, pero no se pudo conectar vía WebSocket", err);
   }
   try {
-    await withTv((t) => request(t, "ssap://system.launcher/launch", { id: DISNEY_APP_ID }), tv);
-    res.send("TV encendido y Disney+ abierto correctamente");
+    await launch(tv, app);
+    res.send(`TV encendido y ${app.name} abierto correctamente`);
   } catch (err) {
-    fail(res, 500, "El TV se encendió, pero no se pudo abrir Disney+", err);
+    fail(res, 500, `El TV se encendió, pero no se pudo abrir ${app.name}`, err);
   }
 };
 
-exports.smartOpenDisney = async (req, res) => {
+// Si el TV ya está encendido abre la app; si no, enciende y luego la abre
+const smartOpen = (app) => async (req, res) => {
   let tv;
   try {
     console.log("⚡ Verificando si el TV está encendido (3s máx)...");
@@ -64,14 +68,21 @@ exports.smartOpenDisney = async (req, res) => {
     try {
       tv = await waitForTv({ totalMs: 30000 });
     } catch (err) {
-      return fail(res, 500, "TV encendido, pero no se pudo conectar para abrir Disney+", err);
+      return fail(res, 500, `TV encendido, pero no se pudo conectar para abrir ${app.name}`, err);
     }
   }
 
   try {
-    await withTv((t) => request(t, "ssap://system.launcher/launch", { id: DISNEY_APP_ID }), tv);
-    res.send("✅ Disney+ abierto correctamente");
+    await launch(tv, app);
+    res.send(`✅ ${app.name} abierto correctamente`);
   } catch (err) {
-    fail(res, 500, "No se pudo abrir Disney+", err);
+    fail(res, 500, `No se pudo abrir ${app.name}`, err);
   }
 };
+
+exports.powerOnAndOpenDisney = powerOnAndOpen(APPS.disney);
+exports.powerOnAndOpenNetflix = powerOnAndOpen(APPS.netflix);
+exports.powerOnAndOpenPrime = powerOnAndOpen(APPS.prime);
+exports.smartOpenDisney = smartOpen(APPS.disney);
+exports.smartOpenNetflix = smartOpen(APPS.netflix);
+exports.smartOpenPrime = smartOpen(APPS.prime);
